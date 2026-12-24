@@ -6,6 +6,11 @@ import debugModule from "debug"; // debug()
 const debug = debugModule("socket.io-parser"); // debug()
 
 /**
+ * Maximum number of elements in EVENT and ACK packet payloads.
+ */
+const MAX_PAYLOAD_ELEMENTS = 100;
+
+/**
  * These strings must not be used as event names, as they have a special meaning.
  */
 const RESERVED_EVENTS = [
@@ -147,6 +152,11 @@ export interface DecoderOptions {
    * @default 10
    */
   maxAttachments?: number;
+  /**
+   * Maximum number of elements in EVENT and ACK packet payloads
+   * @default 100
+   */
+  maxPayloadElements?: number;
 }
 
 /**
@@ -167,6 +177,7 @@ export class Decoder extends Emitter<{}, {}, DecoderReservedEvents> {
       {
         reviver: undefined,
         maxAttachments: 10,
+        maxPayloadElements: MAX_PAYLOAD_ELEMENTS,
       },
       typeof opts === "function" ? { reviver: opts } : opts,
     );
@@ -279,7 +290,9 @@ export class Decoder extends Emitter<{}, {}, DecoderReservedEvents> {
     // look up json data
     if (str.charAt(++i)) {
       const payload = this.tryParse(str.substr(i));
-      if (Decoder.isPayloadValid(p.type, payload)) {
+      if (
+        Decoder.isPayloadValid(p.type, payload, this.opts.maxPayloadElements)
+      ) {
         p.data = payload;
       } else {
         throw new Error("invalid payload");
@@ -298,7 +311,11 @@ export class Decoder extends Emitter<{}, {}, DecoderReservedEvents> {
     }
   }
 
-  private static isPayloadValid(type: PacketType, payload: any): boolean {
+  private static isPayloadValid(
+    type: PacketType,
+    payload: any,
+    maxPayloadElements = MAX_PAYLOAD_ELEMENTS,
+  ): boolean {
     switch (type) {
       case PacketType.CONNECT:
         return isObject(payload);
@@ -312,11 +329,12 @@ export class Decoder extends Emitter<{}, {}, DecoderReservedEvents> {
           Array.isArray(payload) &&
           (typeof payload[0] === "number" ||
             (typeof payload[0] === "string" &&
-              RESERVED_EVENTS.indexOf(payload[0]) === -1))
+              RESERVED_EVENTS.indexOf(payload[0]) === -1)) &&
+          payload.length <= maxPayloadElements
         );
       case PacketType.ACK:
       case PacketType.BINARY_ACK:
-        return Array.isArray(payload);
+        return Array.isArray(payload) && payload.length <= maxPayloadElements;
     }
   }
 
@@ -411,10 +429,11 @@ function isDataValid(type: PacketType, payload: unknown) {
         Array.isArray(payload) &&
         (typeof payload[0] === "number" ||
           (typeof payload[0] === "string" &&
-            RESERVED_EVENTS.indexOf(payload[0]) === -1))
+            RESERVED_EVENTS.indexOf(payload[0]) === -1)) &&
+        payload.length <= MAX_PAYLOAD_ELEMENTS
       );
     case PacketType.ACK:
-      return Array.isArray(payload);
+      return Array.isArray(payload) && payload.length <= MAX_PAYLOAD_ELEMENTS;
     case PacketType.CONNECT_ERROR:
       return typeof payload === "string" || isObject(payload);
     default:

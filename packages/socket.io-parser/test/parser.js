@@ -117,6 +117,126 @@ describe("socket.io-parser", () => {
     }).to.throwException(/^too many attachments$/);
   });
 
+  it("throws an error when receiving too many arguments in EVENT packet", () => {
+    const decoder = new Decoder({ maxPayloadElements: 2 });
+
+    expect(() => {
+      decoder.add('2["event", "arg1", "arg2", "arg3"]');
+    }).to.throwException(/^invalid payload$/);
+  });
+
+  it("throws an error when receiving too many arguments in ACK packet", () => {
+    const decoder = new Decoder({ maxPayloadElements: 2 });
+
+    expect(() => {
+      decoder.add('31["arg1", "arg2", "arg3"]');
+    }).to.throwException(/^invalid payload$/);
+  });
+
+  it("allows receiving arguments up to the maxPayloadElements limit", () => {
+    const decoder = new Decoder({ maxPayloadElements: 3 });
+
+    return new Promise((resolve) => {
+      decoder.on("decoded", (packet) => {
+        expect(packet.data).to.eql(["event", "arg1", "arg2"]);
+        resolve();
+      });
+
+      decoder.add('2["event", "arg1", "arg2"]');
+    });
+  });
+
+  it("allows subclassing the decoder to raise the arguments limit", () => {
+    class CustomDecoder extends Decoder {
+      constructor() {
+        super({ maxPayloadElements: 20 });
+      }
+    }
+
+    const decoder = new CustomDecoder();
+
+    return new Promise((resolve) => {
+      decoder.on("decoded", (packet) => {
+        expect(packet.data).to.eql(["event", "arg1", "arg2", "arg3", "arg4"]);
+        resolve();
+      });
+
+      decoder.add('2["event", "arg1", "arg2", "arg3", "arg4"]');
+    });
+  });
+
+  describe("default maxPayloadElements limit", () => {
+    const hugePayload = (first) => {
+      const payload = new Array(490000).fill(0);
+      payload[0] = first;
+      return JSON.stringify(payload);
+    };
+
+    it("rejects an EVENT packet with too many arguments", () => {
+      const decoder = new Decoder();
+
+      expect(() => {
+        decoder.add("2" + hugePayload("event"));
+      }).to.throwException(/^invalid payload$/);
+    });
+
+    it("rejects a BINARY_EVENT packet with too many arguments", () => {
+      const decoder = new Decoder();
+
+      expect(() => {
+        decoder.add("51-" + hugePayload("event"));
+      }).to.throwException(/^invalid payload$/);
+    });
+
+    it("rejects an ACK packet with too many arguments", () => {
+      const decoder = new Decoder();
+
+      expect(() => {
+        decoder.add("31" + hugePayload("arg"));
+      }).to.throwException(/^invalid payload$/);
+    });
+
+    it("rejects a BINARY_ACK packet with too many arguments", () => {
+      const decoder = new Decoder();
+
+      expect(() => {
+        decoder.add("61-31" + hugePayload("arg"));
+      }).to.throwException(/^invalid payload$/);
+    });
+
+    it("accepts 100 arguments and rejects 101 arguments", () => {
+      const payload = new Array(100).fill(0);
+      payload[0] = "event";
+
+      return new Promise((resolve) => {
+        const decoder = new Decoder();
+        decoder.on("decoded", (packet) => {
+          expect(packet.data.length).to.eql(100);
+
+          expect(() => {
+            decoder.add("2" + JSON.stringify(payload.concat([0])));
+          }).to.throwException(/^invalid payload$/);
+          resolve();
+        });
+
+        decoder.add("2" + JSON.stringify(payload));
+      });
+    });
+
+    it("rejects packets with too many arguments in isPacketValid", () => {
+      const payload = new Array(101).fill(0);
+      payload[0] = "event";
+
+      expect(isPacketValid({ type: 2, nsp: "/", data: payload })).to.eql(false);
+      expect(
+        isPacketValid({ type: 3, nsp: "/", id: 1, data: payload }),
+      ).to.eql(false);
+      expect(
+        isPacketValid({ type: 2, nsp: "/", data: payload.slice(0, 100) }),
+      ).to.eql(true);
+    });
+  });
+
   it("decodes with a custom reviver", () => {
     const decoder = new Decoder((key, value) => {
       if (key === "a") {
