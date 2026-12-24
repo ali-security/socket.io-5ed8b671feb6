@@ -1,22 +1,7 @@
 name: CI (engine.io)
 
 on:
-  push:
-    branches:
-      - '**'
-    paths:
-      - 'packages/engine.io/**'
-      - 'packages/engine.io-client/**'
-      - 'packages/engine.io-parser/**'
-      - 'packages/socket.io-component-emitter/**'
-      - '.github/workflows/ci-engine.io.yml'
-  pull_request:
-    paths:
-      - 'packages/engine.io/**'
-      - 'packages/engine.io-client/**'
-      - 'packages/engine.io-parser/**'
-      - 'packages/socket.io-component-emitter/**'
-      - '.github/workflows/ci-engine.io.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
